@@ -1708,6 +1708,8 @@
       const domains = oriented.domains.length
         ? oriented.domains
         : [{ name: '?', rawName: '?', color: state.config.unknownDomainColor, marker: null }];
+      const tmWithoutDomains = domains.every(domain => domain.marker)
+        && domains.some(domain => [domain.rawName, domain.name].some(name => clean(name).toLowerCase() === 'tm'));
       const orderedDomains = domains.filter(domain => domain.marker?.position !== 'start');
       const startLayout = layoutStartMarkers(
         domains,
@@ -1726,24 +1728,21 @@
         y: arrowY1,
         width: Math.max(0.1, bounds.x2 - bounds.x1),
         height: DEFAULTS.arrowHeight,
-        fill: state.config.geneBackgroundColor,
+        fill: tmWithoutDomains ? state.config.unknownDomainColor : state.config.geneBackgroundColor,
         class: 'nbh-gene-background'
       }));
 
+      const selectionOutlines = [];
       function appendDomainRect(segment, extraClass = '') {
         const domain = segment.domain;
         const markerClass = domain.marker ? ` nbh-domain-marker nbh-domain-marker-${cssClassToken(domain.name || domain.rawName)}` : '';
-        const selectedClass = state.highlightedDomain
-          && clean(domain.rawName).toLocaleLowerCase() === clean(state.highlightedDomain).toLocaleLowerCase()
-          ? ' nbh-domain-selected'
-          : '';
         const rect = createSvgElement('rect', {
           x: segment.x,
           y: arrowY1,
           width: Math.max(0.1, segment.width + (segment.contiguous && !segment.isMarker && !isFixed ? 0.35 : 0)),
           height: DEFAULTS.arrowHeight,
           fill: domain.color,
-          class: `nbh-domain${markerClass}${selectedClass}${extraClass}`,
+          class: `nbh-domain${markerClass}${extraClass}`,
           'data-domain': domain.name,
           'data-domain-id': domain.rawName,
           'data-marker': domain.marker ? domain.marker.position : null
@@ -1761,6 +1760,21 @@
           }
         });
         clipped.appendChild(rect);
+
+        if (state.highlightedDomain && clean(domain.rawName).toLocaleLowerCase() === state.highlightedDomain.toLocaleLowerCase()) {
+          // Inset by half the stroke so the outline stops at the segment edges.
+          const strokeWidth = Math.min(1.5, segment.width / 6);
+          const inset = strokeWidth / 2;
+          selectionOutlines.push(createSvgElement('rect', {
+            x: segment.x + inset,
+            y: arrowY1 + inset,
+            width: segment.width - strokeWidth,
+            height: DEFAULTS.arrowHeight - strokeWidth,
+            fill: 'none',
+            'stroke-width': strokeWidth,
+            class: 'nbh-domain-selected'
+          }));
+        }
       }
 
       segments.forEach((segment, domainIndex) => {
@@ -1779,6 +1793,7 @@
       // SIG-like markers are always drawn at the protein/gene start (the tail
       // of the oriented arrow), independently of their domp position.
       startLayout.markers.forEach(segment => appendDomainRect(segment, ' nbh-domain-marker-start'));
+      selectionOutlines.forEach(outline => clipped.appendChild(outline));
       link.appendChild(clipped);
 
       if (!gene.query) {

@@ -165,7 +165,7 @@
 .nbh-curation-footer .nbh-check-line { margin-right: auto; }
 .nbh-curation-message { flex-basis: 100%; min-height: 18px; color: #536074; font-size: 11px; }
 .nbh-curation-message.is-error { color: #9f1239; }
-.nbh-domain-selected { stroke: #111827 !important; stroke-width: 2.6 !important; filter: drop-shadow(0 0 2px rgb(37 99 235 / 65%)); }
+.nbh-domain-selected { stroke: #111827; pointer-events: none; }
 
 @media (max-width: 1120px) {
   .nbh-curation-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
