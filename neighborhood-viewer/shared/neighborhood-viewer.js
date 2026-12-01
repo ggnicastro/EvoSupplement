@@ -356,6 +356,13 @@
     const relations = [];
     separators.forEach((ops, index) => {
       const flipIndex = ops.indexOf('||');
+      // Adjacent arrows point independently: the first is for the left gene.
+      if (flipIndex < 0 && ops.length === 2 && ops[0] !== ops[1]) {
+        relations[index] = 'opposite';
+        setOrientation(orientations, index, ops[0] === '->' ? '+' : '-', warnings, context);
+        setOrientation(orientations, index + 1, ops[1] === '->' ? '+' : '-', warnings, context);
+        return;
+      }
       const opposite = flipIndex >= 0;
       relations[index] = opposite ? 'opposite' : 'same';
       if (!opposite) {
