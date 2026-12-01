@@ -217,6 +217,9 @@
         <label class="check-field">
           <input id="nbhShowLabels" type="checkbox"><span>Domain labels</span>
         </label>
+        <label class="check-field" title="Use 6 px for TM, SIG, SP, Lipo and LP where space permits">
+          <input id="nbhWiderMarkers" type="checkbox"><span>Wider TM / SIG / SP / Lipo</span>
+        </label>
         <label class="zoom-field" for="nbhZoom">
           <span>Zoom</span>
           <input id="nbhZoom" type="range" min="0.7" max="2.8" step="0.1" value="1">
@@ -399,7 +402,7 @@
 
   <script src="./vendor/jszip.min.js"></script>
   <script src="./config.js?v=3.7.0"></script>
-  <script src="../shared/neighborhood-viewer.js?v=3.7.0"></script>
+  <script src="../shared/neighborhood-viewer.js?v=3.7.0-markers"></script>
   <script src="./domain-curation.js?v=1.4.0"></script>
   <script src="./analysis-communities.js?v=1.1.0"></script>
   <script src="./analysis.js?v=1.3.0"></script>
@@ -411,7 +414,8 @@
         includeError: 'nbhIncludeError', excludeError: 'nbhExcludeError',
         statusText: 'nbhStatus', scaleMode: 'nbhScaleMode', alignQueryCheckbox: 'nbhAlignQuery', flipCheckbox: 'nbhFlip',
         sameDirectionCheckbox: 'nbhSameDirection', maxIntergenicDistanceInput: 'nbhMaxIntergenicDistance', continuityHelp: 'nbhContinuityHelp',
-        labelsCheckbox: 'nbhShowLabels', zoomInput: 'nbhZoom', zoomValue: 'nbhZoomValue', viewport: 'nbhViewport',
+        labelsCheckbox: 'nbhShowLabels', widerMarkersCheckbox: 'nbhWiderMarkers',
+        zoomInput: 'nbhZoom', zoomValue: 'nbhZoomValue', viewport: 'nbhViewport',
         spacer: 'nbhSpacer', rowLayer: 'nbhRowLayer', tooltipHost: 'nbhTooltipHost', errorBox: 'nbhError'
       });
 
