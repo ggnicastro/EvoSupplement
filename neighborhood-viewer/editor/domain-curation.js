@@ -134,9 +134,12 @@
   function createEditor(viewer, ids) {
     const elements = {};
     for (const [key, id] of Object.entries(ids)) elements[key] = document.getElementById(id);
+    const metadataFields = elements.metadataControls ? window.NeighborhoodMetadataFields?.create(viewer, elements) : null;
+    const requestedFormat = () => elements.inputFormat?.value || 'auto';
 
     const state = {
       loaded: false,
+      loading: false,
       records: new Map(),
       allStats: new Map(),
       visibleStats: new Map(),
@@ -160,7 +163,8 @@
       state.files[kind] = file || null;
       const nameElement = elements[`${kind}Name`];
       if (nameElement) nameElement.textContent = file ? file.name : (kind === 'tsv' ? 'No file selected' : 'Optional');
-      if (elements.loadButton) elements.loadButton.disabled = !state.files.tsv;
+      if (elements.loadButton) elements.loadButton.disabled = state.loading || !state.files.tsv;
+      if (kind === 'tsv') metadataFields?.inspect(state.files.tsv, requestedFormat());
     }
 
     function clearFile(kind) {
@@ -170,19 +174,25 @@
     }
 
     async function loadFiles() {
-      if (!state.files.tsv) return;
+      if (!state.files.tsv || state.loading) return;
+      const { tsv, rename, color } = state.files;
+      const format = requestedFormat();
+      const metadata = metadataFields?.current();
+      state.loading = true;
+      metadataFields?.setBusy(true);
       elements.loadButton.disabled = true;
       elements.loadButton.textContent = 'Loading…';
       showMessage('');
-      const ok = await viewer.loadFromSources({
-        tsv: state.files.tsv,
-        rename: state.files.rename,
-        color: state.files.color,
-        format: elements.inputFormat?.value || 'auto'
-      });
-      elements.loadButton.textContent = 'Load files';
-      elements.loadButton.disabled = !state.files.tsv;
-      if (!ok) showMessage('The files could not be loaded. Review the error below the viewer.', true);
+      try {
+        const ok = await viewer.loadFromSources({ tsv, rename, color, format, metadata });
+        if (ok) metadataFields?.rememberLoaded(tsv, format, metadata);
+        else showMessage('The files could not be loaded. Review the error below the viewer.', true);
+      } finally {
+        state.loading = false;
+        metadataFields?.setBusy(false);
+        elements.loadButton.textContent = 'Load files';
+        elements.loadButton.disabled = !state.files.tsv;
+      }
     }
 
     function statsMap(scope) {
@@ -608,6 +618,7 @@
       elements.renameClear?.addEventListener('click', () => clearFile('rename'));
       elements.colorClear?.addEventListener('click', () => clearFile('color'));
       elements.tsvInput?.addEventListener('change', event => setFile('tsv', event.target.files?.[0]));
+      elements.inputFormat?.addEventListener('change', () => metadataFields?.inspect(state.files.tsv, requestedFormat()));
       elements.renameInput?.addEventListener('change', event => setFile('rename', event.target.files?.[0]));
       elements.colorInput?.addEventListener('change', event => setFile('color', event.target.files?.[0]));
       elements.loadButton?.addEventListener('click', loadFiles);
@@ -693,7 +704,7 @@
       }
     });
     viewer.onDataChange(payload => {
-      if (payload.reason === 'dictionary-update') {
+      if (payload.reason === 'dictionary-update' || payload.reason === 'metadata-update') {
         updateStatsAfterDictionaryChange();
         return;
       }

@@ -188,6 +188,12 @@ The viewer stops with an error when any required column is missing.
 
 Additional TSV columns are searchable by their header and through unprefixed text, even when the interface does not display them. The normalized export retains its documented canonical columns; keep the original input to preserve extra metadata outside the current session.
 
+### Search and hover fields in the editor
+
+After choosing a file, open **Search fields** to choose which optional columns the Include and Exclude filters search, or **Hover fields** to choose what appears under the domain name in the tooltip. Core identifiers, coordinates, strand, query, and domain columns remain searchable. A field can be shown on hover without being searched, or vice versa. Compact files offer fields available in their schematic input, including protein coordinates and orientation on hover.
+
+The browser remembers both selections. **All fields** and **Default fields** restore the initial search and hover behavior. Use **Apply fields** to update an already loaded input with the current choices. The editor retains the columns needed to reconstruct the neighborhood and the metadata selected in either menu. The normalized TSV can leave unselected optional fields blank, so keep the original input when you need all metadata later.
+
 ## Compact architecture input
 
 The alternative compact format has no header and uses four tab-separated fields per neighborhood:

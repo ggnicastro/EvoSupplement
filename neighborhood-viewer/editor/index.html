@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#172033">
   <title>Gene Neighborhood Editor</title>
   <link rel="stylesheet" href="../shared/styles.css?v=3.7.0">
-  <link rel="stylesheet" href="./editor.css?v=1.1.1">
+  <link rel="stylesheet" href="./editor.css?v=1.1.1-metadata">
   <link rel="stylesheet" href="./analysis.css?v=1.2.0">
 </head>
 <body>
@@ -38,6 +38,31 @@
         <span class="nbh-file-name" id="tsvFileName">No file selected</span>
         <button class="nbh-file-clear" id="clearTsvButton" type="button" title="Clear TSV">Clear</button>
       </div>
+      <div class="nbh-metadata-controls" id="nbhMetadataControls" hidden>
+        <details class="nbh-metadata-menu" name="nbhMetadataMenu">
+          <summary class="nbh-file-button">Search fields <span id="nbhSearchFieldsCount"></span></summary>
+          <div class="nbh-metadata-panel">
+            <p>Choose extra fields for Include and Exclude. Core fields are always searchable.</p>
+            <div class="nbh-metadata-actions">
+              <button class="nbh-chip" type="button" id="nbhSearchFieldsDefault">All fields</button>
+              <button class="nbh-chip" type="button" id="nbhSearchFieldsClear">Core only</button>
+            </div>
+            <div class="nbh-metadata-checks" id="nbhSearchFieldsList" role="group" aria-label="Optional search fields"></div>
+          </div>
+        </details>
+        <details class="nbh-metadata-menu" name="nbhMetadataMenu">
+          <summary class="nbh-file-button">Hover fields <span id="nbhHoverFieldsCount"></span></summary>
+          <div class="nbh-metadata-panel">
+            <p>Choose the information shown below the domain name on hover.</p>
+            <div class="nbh-metadata-actions">
+              <button class="nbh-chip" type="button" id="nbhHoverFieldsDefault">Default fields</button>
+              <button class="nbh-chip" type="button" id="nbhHoverFieldsClear">Clear fields</button>
+            </div>
+            <div class="nbh-metadata-checks" id="nbhHoverFieldsList" role="group" aria-label="Fields shown on hover"></div>
+          </div>
+        </details>
+        <button class="nbh-editor-button" type="button" id="nbhApplyMetadata" hidden>Apply fields</button>
+      </div>
       <label class="nbh-file-field nbh-format-field">
         <span>Input format</span>
         <select class="nbh-format-select" id="neighborhoodInputFormat">
@@ -59,6 +84,7 @@
         <button class="nbh-file-clear" id="clearColorButton" type="button" title="Clear color YAML">Clear</button>
       </div>
       <button class="nbh-load-button" id="loadFilesButton" type="button" disabled>Load files</button>
+      <span class="nbh-editor-hint" id="nbhMetadataStatus" role="status" hidden></span>
       <span class="nbh-editor-hint">Only the neighborhood input is required. Standard TSV and compact architecture files are both supported. Existing rename and color YAML files can be loaded, edited, and exported as new files. Everything stays in this browser tab.</span>
     </section>
 
@@ -402,8 +428,9 @@
 
   <script src="./vendor/jszip.min.js"></script>
   <script src="./config.js?v=3.7.0"></script>
-  <script src="../shared/neighborhood-viewer.js?v=3.7.0-compact-strands"></script>
-  <script src="./domain-curation.js?v=1.4.0"></script>
+  <script src="../shared/neighborhood-viewer.js?v=3.7.0-metadata"></script>
+  <script src="./metadata-fields.js?v=1.0.0"></script>
+  <script src="./domain-curation.js?v=1.4.0-metadata"></script>
   <script src="./analysis-communities.js?v=1.1.0"></script>
   <script src="./analysis.js?v=1.3.0"></script>
   <script>
@@ -428,6 +455,9 @@
         tsvClear: 'clearTsvButton', renameClear: 'clearRenameButton', colorClear: 'clearColorButton',
         tsvInput: 'tsvFileInput', renameInput: 'renameFileInput', colorInput: 'colorFileInput',
         tsvName: 'tsvFileName', renameName: 'renameFileName', colorName: 'colorFileName', loadButton: 'loadFilesButton',
+        metadataControls: 'nbhMetadataControls', metadataStatus: 'nbhMetadataStatus', applyMetadata: 'nbhApplyMetadata',
+        searchFieldsList: 'nbhSearchFieldsList', searchFieldsCount: 'nbhSearchFieldsCount', searchFieldsDefault: 'nbhSearchFieldsDefault', searchFieldsClear: 'nbhSearchFieldsClear',
+        hoverFieldsList: 'nbhHoverFieldsList', hoverFieldsCount: 'nbhHoverFieldsCount', hoverFieldsDefault: 'nbhHoverFieldsDefault', hoverFieldsClear: 'nbhHoverFieldsClear',
         card: 'domainCurationCard', summary: 'domainCurationSummary', search: 'domainSearch', metric: 'domainRankMetric',
         scope: 'domainRankScope', topCount: 'domainTopCount', suggestButton: 'suggestDomainColors', preserveExisting: 'preserveExistingColors',
         editMode: 'domainEditMode', preserveUnmatched: 'preserveUnmatchedEntries', tableBody: 'domainTableBody', emptyRows: 'domainTableEmpty',

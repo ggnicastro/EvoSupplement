@@ -18,6 +18,15 @@
     block: 'block_id', block_id: 'block_id'
   });
   const WIDER_MARKER_NAMES = new Set(['tm', 'sig', 'sp', 'lipo', 'lp']);
+  const REQUIRED_TSV_FIELDS = ['block_id', 'pid', 'nucleotide', 'start', 'end', 'strand', 'query', 'dom', 'domp'];
+  const CORE_SEARCH_FIELDS = new Set(REQUIRED_TSV_FIELDS);
+  const STRUCTURAL_TSV_FIELDS = [...REQUIRED_TSV_FIELDS, 'coordinate_source', 'blockp', 'feature_order'];
+  const DEFAULT_HOVER_FIELDS = ['pid', 'pfam', 'profiledb', 'organism', '@taxonomy', 'product', '@region', '@domain-span'];
+  const HOVER_LABELS = Object.freeze({
+    pid: 'Protein', pfam: 'PFAM', profiledb: 'ProfileDB', organism: 'Organism', product: 'Product',
+    '@taxonomy': 'Taxonomy', '@region': 'Region / orientation', '@domain-span': 'Domain span'
+  });
+  const COMPACT_METADATA_FIELDS = ['organism', 'arch', 'plen', 'feature_order', 'coordinate_source'];
 
   const DEFAULTS = Object.freeze({
     rowHeight: 92,
@@ -214,15 +223,16 @@
     return lookup.exact.get(key) ?? lookup.lower.get(key.toLocaleLowerCase());
   }
 
-  function parseTsvLine(line) {
+  function parseTsvLine(line, selectedColumns = null) {
     const values = [];
     let current = '';
     let quoted = false;
+    let keep = !selectedColumns || selectedColumns[0];
     for (let i = 0; i < line.length; i += 1) {
       const char = line[i];
       if (char === '"') {
         if (quoted && line[i + 1] === '"') {
-          current += '"';
+          if (keep) current += '"';
           i += 1;
         } else {
           quoted = !quoted;
@@ -230,7 +240,8 @@
       } else if (char === '\t' && !quoted) {
         values.push(current);
         current = '';
-      } else {
+        keep = !selectedColumns || selectedColumns[values.length];
+      } else if (keep) {
         current += char;
       }
     }
@@ -291,20 +302,70 @@
     return ['standard', 'compact'].includes(format) ? format : 'auto';
   }
 
+  function firstInputLine(text) {
+    return String(text).replace(/^\uFEFF/, '').match(/(?:^|[\r\n])([^\S\r\n]*\S[^\r\n]*)/)?.[1];
+  }
+
   function detectNeighborhoodInputFormat(text) {
-    const lines = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
-    const firstLine = lines.find(line => line.trim());
+    const firstLine = firstInputLine(text);
     if (!firstLine) throw new Error('The neighborhood input is empty.');
     const values = parseTsvLine(firstLine);
     const lowerHeaders = new Set(values.map(value => clean(value).toLocaleLowerCase()));
-    const standardRequired = ['block_id', 'pid', 'nucleotide', 'start', 'end', 'strand', 'query', 'dom', 'domp'];
-    if (standardRequired.every(name => lowerHeaders.has(name))) return 'standard';
+    if (REQUIRED_TSV_FIELDS.every(name => lowerHeaders.has(name))) return 'standard';
     if (
       values.length >= 4
       && /(?:->|<-|\|\|)/.test(values[1] || '')
       && /__/.test(values[3] || '')
     ) return 'compact';
     return 'unknown';
+  }
+
+  function inspectInput(text, options = {}) {
+    const requested = normalizeInputFormat(options.format);
+    const format = requested === 'auto' ? detectNeighborhoodInputFormat(text) : requested;
+    if (format === 'unknown') {
+      throw new Error('Could not recognize the neighborhood input. Choose Standard TSV or Compact architecture explicitly.');
+    }
+    const firstLine = firstInputLine(text);
+    if (!firstLine) throw new Error('The neighborhood input is empty.');
+    const labels = new Map();
+    const headers = format === 'standard' ? parseTsvLine(firstLine) : ['pid', ...COMPACT_METADATA_FIELDS];
+    for (const header of headers) {
+      const label = clean(header);
+      if (label) labels.set(label.toLocaleLowerCase(), label);
+    }
+    const searchFields = [...labels].filter(([id]) => !CORE_SEARCH_FIELDS.has(id))
+      .map(([id, label]) => ({ id, label }));
+    const hoverIds = new Set(labels.keys());
+    if (labels.has('classification') || labels.has('lineage')) hoverIds.add('@taxonomy');
+    hoverIds.add('@region');
+    if (format === 'compact' || (labels.has('domain_start') && labels.has('domain_end'))) hoverIds.add('@domain-span');
+    const defaultHoverFields = DEFAULT_HOVER_FIELDS.filter(id => hoverIds.has(id));
+    const hoverFields = [...new Set([...defaultHoverFields, ...hoverIds])]
+      .map(id => ({ id, label: Object.hasOwn(HOVER_LABELS, id) ? HOVER_LABELS[id] : labels.get(id) }));
+    return { format, searchFields, hoverFields, defaultHoverFields };
+  }
+
+  function normalizeMetadata(options = {}) {
+    const selected = fields => Array.isArray(fields)
+      ? [...new Set(fields.map(value => clean(value).toLocaleLowerCase()).filter(Boolean))] : null;
+    return { searchFields: selected(options?.searchFields), hoverFields: selected(options?.hoverFields) };
+  }
+
+  function metadataProjection(metadata, schema) {
+    const searchFields = metadata.searchFields === null ? null : new Set([...REQUIRED_TSV_FIELDS, ...metadata.searchFields]);
+    const activeHover = metadata.hoverFields ?? DEFAULT_HOVER_FIELDS;
+    const columnHover = activeHover.filter(id => !Object.hasOwn(HOVER_LABELS, id));
+    const retainedFields = searchFields === null ? null : new Set([...STRUCTURAL_TSV_FIELDS, ...searchFields]);
+    if (retainedFields) for (const field of activeHover) {
+      if (field === '@taxonomy') ['lineage', 'classification'].forEach(id => retainedFields.add(id));
+      else if (field === '@domain-span') ['domain_start', 'domain_end'].forEach(id => retainedFields.add(id));
+      else retainedFields.add(field);
+    }
+    return {
+      searchFields, retainedFields, columnHover,
+      hoverLabels: Object.fromEntries(schema.hoverFields.map(({ id, label }) => [id, label]))
+    };
   }
 
   function setOrientation(orientations, index, value, warnings, context) {
@@ -512,9 +573,10 @@
   // Keep values separate: a match must never span two cells or leak into a
   // different annotation source. List fields also index their individual items
   // so quoted domain/taxonomy terms match complete items, not substrings.
-  function buildSearchFields(entry) {
+  function buildSearchFields(entry, searchFields = null) {
     const fields = Object.create(null);
     const add = (field, rawValue) => {
+      if (searchFields && !searchFields.has(field)) return;
       const value = clean(rawValue).toLocaleLowerCase();
       if (!value) return;
       const values = fields[field] || (fields[field] = new Set());
@@ -563,7 +625,7 @@
     entry.searchFields.all = Array.from(all);
   }
 
-  function finalizeNeighborhoodEntry(entry) {
+  function finalizeNeighborhoodEntry(entry, searchFields) {
     entry.queryGenes = entry.genes.filter(gene => gene.query);
     const anchors = entry.queryGenes.length ? entry.queryGenes : [entry.genes[Math.floor(entry.genes.length / 2)]];
     entry.anchorCenter = anchors.reduce((sum, gene) => sum + (gene.start + gene.end) / 2, 0) / Math.max(1, anchors.length);
@@ -573,11 +635,11 @@
     entry.regionStart = Math.min(...entry.genes.map(gene => gene.start));
     entry.regionEnd = Math.max(...entry.genes.map(gene => gene.end));
 
-    buildSearchFields(entry);
+    buildSearchFields(entry, searchFields);
     return entry;
   }
 
-  function parseCompactNeighborhoodInput(text, renameObject, colorObject, config) {
+  function parseCompactNeighborhoodInput(text, renameObject, colorObject, config, projection) {
     const renameLookup = makeCaseInsensitiveLookup(renameObject);
     const colorLookup = makeCaseInsensitiveLookup(colorObject);
     const markerLookup = makeCaseInsensitiveLookup(config.markerDomains);
@@ -596,7 +658,7 @@
       if (values.length < 4) throw new Error(`Compact line ${lineIndex + 1}: expected four tab-separated fields.`);
       const queryPid = clean(values[0]);
       const architectureText = clean(values[1]);
-      const organism = clean(values[2]);
+      const organism = !projection.retainedFields || projection.retainedFields.has('organism') ? clean(values[2]) : '';
       const detailText = values.slice(3).join('\t').trim();
       if (!queryPid || !architectureText || !detailText) {
         throw new Error(`Compact line ${lineIndex + 1}: query PID, architecture, and detailed gene list are required.`);
@@ -694,7 +756,7 @@
         inputFormat: 'compact',
         coordinateSource: 'synthetic',
         genes
-      });
+      }, projection.searchFields);
       entries.push(entry);
       validRows += 1;
       totalGenes += genes.length;
@@ -764,34 +826,38 @@
     return `${lines.join('\n')}\n`;
   }
 
-  function parseNeighborhoodInput(text, renameObject, colorObject, config, requestedFormat = 'auto') {
-    const requested = normalizeInputFormat(requestedFormat || config.inputFormat);
-    const detected = requested === 'auto' ? detectNeighborhoodInputFormat(text) : requested;
-    if (detected === 'unknown') {
-      throw new Error('Could not recognize the neighborhood input. Choose Standard TSV or Compact architecture explicitly.');
-    }
-    const parsed = detected === 'compact'
-      ? parseCompactNeighborhoodInput(text, renameObject, colorObject, config)
-      : parseNeighborhoodTsv(text, renameObject, colorObject, config);
-    parsed.inputFormat = detected;
+  function parseNeighborhoodInput(text, renameObject, colorObject, config, requestedFormat = 'auto', metadata) {
+    const schema = inspectInput(text, { format: requestedFormat || config.inputFormat });
+    const projection = metadataProjection(normalizeMetadata(metadata), schema);
+    const parsed = schema.format === 'compact'
+      ? parseCompactNeighborhoodInput(text, renameObject, colorObject, config, projection)
+      : parseNeighborhoodTsv(text, renameObject, colorObject, config, projection);
+    parsed.inputFormat = schema.format;
+    parsed.hoverLabels = projection.hoverLabels;
     parsed.warnings = Array.isArray(parsed.warnings) ? parsed.warnings : [];
     parsed.normalizedTsv = serializeNormalizedNeighborhoodTsv(parsed.entries);
     return parsed;
   }
 
-  function parseNeighborhoodTsv(text, renameObject, colorObject, config) {
+  function parseNeighborhoodTsv(text, renameObject, colorObject, config, projection) {
     const renameLookup = makeCaseInsensitiveLookup(renameObject);
     const colorLookup = makeCaseInsensitiveLookup(colorObject);
     const markerLookup = makeCaseInsensitiveLookup(config.markerDomains);
     const lines = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
     if (lines.length < 2) throw new Error('The TSV is empty or contains no data rows.');
 
-    const headers = parseTsvLine(lines[0]).map(value => clean(value).toLocaleLowerCase());
+    const headerIndex = lines.findIndex(line => line.trim());
+    const headers = parseTsvLine(lines[headerIndex]).map(value => clean(value).toLocaleLowerCase());
     const column = Object.create(null);
-    headers.forEach((name, index) => { column[name] = index; });
-    const required = ['block_id', 'pid', 'nucleotide', 'start', 'end', 'strand', 'query', 'dom', 'domp'];
-    const missing = required.filter(name => column[name] == null);
+    const selectedColumns = projection.retainedFields && headers.map(name => projection.retainedFields.has(name));
+    headers.forEach((name, index) => {
+      if (!selectedColumns || selectedColumns[index]) column[name] = index;
+    });
+    const missing = REQUIRED_TSV_FIELDS.filter(name => column[name] == null);
     if (missing.length) throw new Error(`Required TSV columns are missing: ${missing.join(', ')}`);
+    const indexedColumns = headers.flatMap((field, index) => field
+      && (!projection.searchFields || projection.searchFields.has(field)) ? [[field, index]] : []);
+    const hoverColumns = projection.columnHover.filter(field => column[field] != null);
 
     const valueAt = (values, name) => {
       const index = column[name];
@@ -801,9 +867,9 @@
     const entriesById = new Map();
     let validRows = 0;
 
-    for (let lineIndex = 1; lineIndex < lines.length; lineIndex += 1) {
-      if (!lines[lineIndex]) continue;
-      const values = parseTsvLine(lines[lineIndex]);
+    for (let lineIndex = headerIndex + 1; lineIndex < lines.length; lineIndex += 1) {
+      if (!lines[lineIndex]?.trim()) continue;
+      const values = parseTsvLine(lines[lineIndex], selectedColumns);
       const blockId = clean(valueAt(values, 'block_id'));
       const pid = clean(valueAt(values, 'pid'));
       const start = finiteNumber(valueAt(values, 'start'));
@@ -881,21 +947,20 @@
         gene.query = gene.query || isTruthy(valueAt(values, 'query'));
       }
 
-      // Preserve every input column, including annotations on later rows of a
-      // repeated gene. Store on the gene so continuity filtering cannot retain
-      // searchable annotations from genes that have been removed.
+      // Index selected fields on each gene so continuity filtering can drop
+      // searchable annotations on genes removed from the displayed segment.
       if (!gene.filterValues) gene.filterValues = Object.create(null);
-      headers.forEach((header, index) => {
+      for (const [header, index] of indexedColumns) {
         const value = clean(values[index]);
-        if (!header || !value) return;
+        if (!value) continue;
         const fieldValues = gene.filterValues[header] || (gene.filterValues[header] = []);
         if (!fieldValues.includes(value)) fieldValues.push(value);
-      });
+      }
 
       const rawName = clean(valueAt(values, 'dom')) || '?';
       const displayName = domainDisplayName(rawName, renameLookup);
       const marker = domainMarker(displayName, rawName, markerLookup);
-      gene.domains.push({
+      const domain = {
         rawName,
         name: displayName,
         order: finiteNumber(valueAt(values, 'domp'), gene.domains.length),
@@ -904,7 +969,15 @@
         marker,
         proteinStart: clean(valueAt(values, 'domain_start')) ? finiteNumber(valueAt(values, 'domain_start')) : NaN,
         proteinEnd: clean(valueAt(values, 'domain_end')) ? finiteNumber(valueAt(values, 'domain_end')) : NaN
-      });
+      };
+      // A gene can have multiple domain rows with different metadata values.
+      for (const field of hoverColumns) {
+        const value = clean(valueAt(values, field));
+        if (!value) continue;
+        if (!domain.hoverValues) domain.hoverValues = Object.create(null);
+        domain.hoverValues[field] = value;
+      }
+      gene.domains.push(domain);
     }
 
     if (!validRows || !entriesById.size) throw new Error('No valid neighborhoods were found in the TSV.');
@@ -938,7 +1011,7 @@
       entry.anchorStrand = strandScore < 0 ? '-' : anchors[0].strand;
       entry.queryPids = entry.queryGenes.map(gene => gene.pid);
 
-      buildSearchFields(entry);
+      buildSearchFields(entry, projection.searchFields);
 
       totalGenes += genes.length;
       for (const gene of genes) {
@@ -961,7 +1034,7 @@
   // An edge connects consecutive genes only when every enabled rule passes.
   // Query-containing components are exactly the union of walks from each query,
   // stopping at the first failed edge on each side. This is linear in gene count.
-  function buildContinuitySegments(entries, { sameDirectionOnly = false, maxIntergenicDistance = 20 } = {}) {
+  function buildContinuitySegments(entries, { sameDirectionOnly = false, maxIntergenicDistance = 20, searchFields = null } = {}) {
     const maximum = normalizeMaxIntergenicDistance(maxIntergenicDistance);
     const result = [];
     for (const entry of entries) {
@@ -1002,7 +1075,7 @@
           segmentIndex: index + 1,
           segmentCount: components.length,
           genes: component
-        }));
+        }, searchFields));
       });
     }
     return result;
@@ -1527,7 +1600,7 @@
     return `https://www.ncbi.nlm.nih.gov/protein/${encodeURIComponent(accession)}`;
   }
 
-  function createTooltip(host) {
+  function createTooltip(host, state) {
     const element = document.createElement('div');
     element.className = 'nbh-tooltip';
     element.hidden = true;
@@ -1563,21 +1636,33 @@
 
       const list = document.createElement('dl');
       list.className = 'nbh-tooltip-grid';
-      addField(list, 'Protein', gene.pid);
-      addField(list, 'PFAM', gene.pfam);
-      addField(list, 'ProfileDB', gene.profiledb);
-      addField(list, 'Organism', gene.organism || entry.organism);
-      addField(list, 'Taxonomy', gene.classification || entry.classification || gene.lineage || entry.lineage);
-      addField(list, 'Product', gene.product);
-      if (entry.nucleotide && hasGenomicCoordinates(entry)) {
-        addField(list, 'Region', `${entry.nucleotide}:${formatInt(gene.start)}–${formatInt(gene.end)} (${gene.strand})`);
-      } else {
-        addField(list, 'Orientation', gene.strand === '-' ? 'Reverse' : 'Forward');
+      const builtIn = {
+        pid: gene.pid, pfam: gene.pfam, profiledb: gene.profiledb, organism: gene.organism || entry.organism,
+        product: gene.product, '@taxonomy': gene.classification || entry.classification || gene.lineage || entry.lineage
+      };
+      const compactValues = entry.inputFormat === 'compact' ? {
+        arch: gene.arch, plen: Number.isFinite(gene.plen) ? gene.plen : '',
+        feature_order: gene.featureOrder, coordinate_source: entry.coordinateSource
+      } : null;
+      for (const field of state.metadata.hoverFields ?? DEFAULT_HOVER_FIELDS) {
+        if (field === '@region') {
+          if (entry.nucleotide && hasGenomicCoordinates(entry)) {
+            addField(list, 'Region', `${entry.nucleotide}:${formatInt(gene.start)}–${formatInt(gene.end)} (${gene.strand})`);
+          } else {
+            addField(list, 'Orientation', gene.strand === '-' ? 'Reverse' : 'Forward');
+          }
+        } else if (field === '@domain-span') {
+          if (domain && Number.isFinite(domain.proteinStart) && Number.isFinite(domain.proteinEnd)) {
+            addField(list, 'Domain span', `${formatInt(domain.proteinStart)}–${formatInt(domain.proteinEnd)} aa`);
+          }
+        } else if (Object.hasOwn(builtIn, field)) {
+          addField(list, HOVER_LABELS[field], builtIn[field]);
+        } else if (Object.hasOwn(state.hoverLabels, field)) {
+          const values = domain ? domain.hoverValues : gene.domains.find(item => item.hoverValues?.[field])?.hoverValues;
+          addField(list, state.hoverLabels[field], values?.[field] ?? (compactValues && Object.hasOwn(compactValues, field) ? compactValues[field] : ''));
+        }
       }
-      if (domain && Number.isFinite(domain.proteinStart) && Number.isFinite(domain.proteinEnd)) {
-        addField(list, 'Domain span', `${formatInt(domain.proteinStart)}–${formatInt(domain.proteinEnd)} aa`);
-      }
-      element.appendChild(list);
+      if (list.children.length) element.appendChild(list);
 
       const foot = document.createElement('div');
       foot.className = 'nbh-tooltip-foot';
@@ -2024,6 +2109,8 @@
       stats: { neighborhoods: 0, genes: 0, domains: 0, markers: 0, rows: 0 },
       rawTsvText: '',
       inputFormat: '',
+      metadata: normalizeMetadata(),
+      hoverLabels: Object.create(null),
       normalizedTsv: '',
       parseWarnings: [],
       renameMap: Object.create(null),
@@ -2052,7 +2139,7 @@
     if (elements.sameDirectionCheckbox) elements.sameDirectionCheckbox.checked = state.sameDirectionOnly;
     if (elements.maxIntergenicDistanceInput) elements.maxIntergenicDistanceInput.value = state.maxIntergenicDistance === null ? '' : String(state.maxIntergenicDistance);
 
-    const tooltip = createTooltip(elements.tooltipHost || document.body);
+    const tooltip = createTooltip(elements.tooltipHost || document.body, state);
     const virtualList = createVirtualList({
       viewport: elements.viewport,
       spacer: elements.spacer,
@@ -2340,14 +2427,17 @@
     function applyFilter(resetScroll = true, reason = 'filter') {
       const filters = analysisFilters();
       const signature = JSON.stringify(filters);
-      const changed = state.analysisFilterSignature !== signature || reason === 'load' || reason === 'dictionary-update';
+      const changed = state.analysisFilterSignature !== signature || ['load', 'dictionary-update', 'metadata-update'].includes(reason);
       if (changed) {
         state.analysisFilterSignature = signature;
         state.analysisRevision += 1;
         state.analysisFocus = null;
       }
       if (state.continuityDirty) {
-        state.continuityEntries = buildContinuitySegments(state.allEntries, state);
+        const searchFields = state.metadata.searchFields === null ? null : new Set([...REQUIRED_TSV_FIELDS, ...state.metadata.searchFields]);
+        state.continuityEntries = buildContinuitySegments(state.allEntries, {
+          sameDirectionOnly: state.sameDirectionOnly, maxIntergenicDistance: state.maxIntergenicDistance, searchFields
+        });
         state.continuityDirty = false;
       }
       const includeQuery = elements.includeInput ? elements.includeInput.value : '';
@@ -2508,15 +2598,14 @@
     }
 
     // --- Data loading (shared by auto-load and the editor file picker) -------
-    // sources may be { tsv, color, rename, format } where each value is either a URL
-    // string or a File object (see readSource() above). The TSV is required;
-    // rename and color dictionaries are optional in editor workflows.
+    // Input and dictionaries accept a URL or File; format and metadata are optional.
     function applyParsedData(parsed, options = {}) {
       const resetFilters = options.resetFilters !== false;
       const resetScroll = options.resetScroll !== false;
       state.allEntries = parsed.entries;
       state.continuityDirty = true;
       state.stats = parsed.stats;
+      state.hoverLabels = parsed.hoverLabels;
       if (resetFilters) {
         if (elements.includeInput) elements.includeInput.value = '';
         if (elements.excludeInput) elements.excludeInput.value = '';
@@ -2553,8 +2642,10 @@
         ]);
         const colors = parseFlatYaml(colorText, 'color_dic.yaml');
         const renames = parseFlatYaml(renameText, 'domain_rename.yaml');
-        const parsed = parseNeighborhoodInput(tsvText, renames, colors, config, sources.format || config.inputFormat);
+        const metadata = normalizeMetadata(sources.metadata);
+        const parsed = parseNeighborhoodInput(tsvText, renames, colors, config, sources.format || config.inputFormat, metadata);
         state.rawTsvText = tsvText;
+        state.metadata = metadata;
         state.inputFormat = parsed.inputFormat;
         state.normalizedTsv = parsed.normalizedTsv;
         state.parseWarnings = parsed.warnings.slice();
@@ -2586,12 +2677,24 @@
       if (!state.rawTsvText) throw new Error('Load a neighborhood input before editing domain dictionaries.');
       const renames = next.renames == null ? state.renameMap : copyFlatObject(next.renames);
       const colors = next.colors == null ? state.colorMap : copyFlatObject(next.colors);
-      const parsed = parseNeighborhoodInput(state.rawTsvText, renames, colors, config, state.inputFormat || config.inputFormat);
+      const parsed = parseNeighborhoodInput(state.rawTsvText, renames, colors, config, state.inputFormat, state.metadata);
       state.normalizedTsv = parsed.normalizedTsv;
       state.parseWarnings = parsed.warnings.slice();
       state.renameMap = renames;
       state.colorMap = colors;
       applyParsedData(parsed, { resetFilters: false, resetScroll: false, reason: 'dictionary-update' });
+      return true;
+    }
+
+    function updateMetadata(options) {
+      if (!state.rawTsvText) throw new Error('Load a neighborhood input before applying metadata fields.');
+      const metadata = normalizeMetadata(options);
+      if (JSON.stringify(metadata) === JSON.stringify(state.metadata)) return true;
+      const parsed = parseNeighborhoodInput(state.rawTsvText, state.renameMap, state.colorMap, config, state.inputFormat, metadata);
+      state.metadata = metadata;
+      state.normalizedTsv = parsed.normalizedTsv;
+      state.parseWarnings = parsed.warnings.slice();
+      applyParsedData(parsed, { resetFilters: false, resetScroll: false, reason: 'metadata-update' });
       return true;
     }
 
@@ -2604,6 +2707,7 @@
     Object.assign(window.NeighborhoodViewer, {
       loadFromSources,
       updateDictionaries,
+      updateMetadata,
       getDictionaries,
       getDomainStats,
       getSummary: () => ({
@@ -2648,6 +2752,7 @@
     version: VIEWER_VERSION,
     init,
     detectInputFormat: detectNeighborhoodInputFormat,
+    inspectInput,
     parseInput(text, options = {}) {
       const config = normalizeConfig(options.config || {});
       return parseNeighborhoodInput(
@@ -2655,7 +2760,8 @@
         options.renames || Object.create(null),
         options.colors || Object.create(null),
         config,
-        options.format || config.inputFormat
+        options.format || config.inputFormat,
+        options.metadata
       );
     }
   };
