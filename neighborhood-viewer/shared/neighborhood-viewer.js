@@ -17,6 +17,7 @@
     assembly: 'assembly',
     block: 'block_id', block_id: 'block_id'
   });
+  const WIDER_MARKER_NAMES = new Set(['tm', 'sig', 'sp', 'lipo', 'lp']);
 
   const DEFAULTS = Object.freeze({
     rowHeight: 92,
@@ -355,6 +356,13 @@
     const relations = [];
     separators.forEach((ops, index) => {
       const flipIndex = ops.indexOf('||');
+      // Adjacent arrows point independently: the first is for the left gene.
+      if (flipIndex < 0 && ops.length === 2 && ops[0] !== ops[1]) {
+        relations[index] = 'opposite';
+        setOrientation(orientations, index, ops[0] === '->' ? '+' : '-', warnings, context);
+        setOrientation(orientations, index + 1, ops[1] === '->' ? '+' : '-', warnings, context);
+        return;
+      }
       const opposite = flipIndex >= 0;
       relations[index] = opposite ? 'opposite' : 'same';
       if (!opposite) {
@@ -1260,15 +1268,20 @@
     return luminance < 0.48 ? '#ffffff' : '#111827';
   }
 
-  function layoutOrderedDomains(domains, x1, x2) {
+  function displayMarkerWidth(domain, widerMarkers) {
+    if (widerMarkers && (WIDER_MARKER_NAMES.has(clean(domain.rawName).toLowerCase())
+      || WIDER_MARKER_NAMES.has(clean(domain.name).toLowerCase()))) return 6;
+    return domain.marker?.width ?? 0;
+  }
+
+  function layoutOrderedDomains(domains, x1, x2, widerMarkers) {
     if (!domains.length || x2 <= x1) return [];
     const totalWidth = Math.max(0.1, x2 - x1);
     const minWidth = DEFAULTS.minMarkerPixelWidth;
-    const specs = domains.map(domain => ({
-      domain,
-      isMarker: domain.marker?.position === 'ordered',
-      targetWidth: domain.marker?.position === 'ordered' ? domain.marker.width : 0
-    }));
+    const specs = domains.map(domain => {
+      const targetWidth = displayMarkerWidth(domain, widerMarkers);
+      return { domain, isMarker: targetWidth > 0, targetWidth };
+    });
     const markerSpecs = specs.filter(spec => spec.isMarker);
     const regularCount = specs.length - markerSpecs.length;
 
@@ -1348,16 +1361,13 @@
 
   function layoutFixedOrderedDomains(domains, x1, x2, state) {
     if (!domains.length || x2 <= x1) return [];
-    const regularCount = domains.filter(domain => !domain.marker).length;
+    const markerWidths = domains.map(domain => displayMarkerWidth(domain, state.widerMarkers));
 
     // Preserve the special marker-only treatment: a neutral gene body with
     // narrow TM bars distributed through it.
-    if (!regularCount) return layoutOrderedDomains(domains, x1, x2);
+    if (markerWidths.every(Boolean)) return layoutOrderedDomains(domains, x1, x2, state.widerMarkers);
 
-    const requestedWidths = domains.map(domain => domain.marker?.position === 'ordered'
-      ? domain.marker.width
-      : fixedWidthForDomain(domain, state)
-    );
+    const requestedWidths = domains.map((domain, index) => markerWidths[index] || fixedWidthForDomain(domain, state));
     const requestedTotal = requestedWidths.reduce((sum, width) => sum + width, 0);
     const available = Math.max(0.1, x2 - x1);
     const scale = requestedTotal > available ? available / requestedTotal : 1;
@@ -1367,7 +1377,7 @@
       const width = requestedWidths[index] * scale;
       const segment = {
         domain,
-        isMarker: Boolean(domain.marker),
+        isMarker: markerWidths[index] > 0,
         x: cursor,
         width,
         contiguous: true
@@ -1378,16 +1388,18 @@
   }
 
   function fixedGeneDisplayWidth(domains, state) {
-    const startMarkers = domains.filter(domain => domain.marker?.position === 'start');
-    const orderedDomains = domains.filter(domain => domain.marker?.position !== 'start');
-    const startWidth = startMarkers.reduce((sum, domain) => sum + domain.marker.width, 0);
-    const orderedMarkerWidth = orderedDomains.reduce((sum, domain) => (
-      sum + (domain.marker?.position === 'ordered' ? domain.marker.width : 0)
-    ), 0);
-    const regularDomains = orderedDomains.filter(domain => !domain.marker);
+    let startWidth = 0;
+    let orderedMarkerWidth = 0;
+    let regularWidth = 0;
+    for (const domain of domains) {
+      const markerWidth = displayMarkerWidth(domain, state.widerMarkers);
+      if (domain.marker?.position === 'start') startWidth += markerWidth;
+      else if (markerWidth) orderedMarkerWidth += markerWidth;
+      else regularWidth += fixedWidthForDomain(domain, state);
+    }
 
-    const bodyWidth = regularDomains.length
-      ? orderedMarkerWidth + regularDomains.reduce((sum, domain) => sum + fixedWidthForDomain(domain, state), 0)
+    const bodyWidth = regularWidth
+      ? orderedMarkerWidth + regularWidth
       : Math.max(
         state.config.fixedMarkerOnlyGeneWidth * state.zoom,
         orderedMarkerWidth + 12 * state.zoom
@@ -1464,12 +1476,12 @@
     return { rows, extent: { min: alignedMin, max: alignedMax }, maxWidth };
   }
 
-  function layoutStartMarkers(domains, x1, x2, strand, reserveBody) {
+  function layoutStartMarkers(domains, x1, x2, strand, reserveBody, widerMarkers) {
     const markers = domains.filter(domain => domain.marker?.position === 'start');
     if (!markers.length) return { markers: [], bodyX1: x1, bodyX2: x2 };
 
     const totalWidth = Math.max(0.1, x2 - x1);
-    const requested = markers.reduce((sum, domain) => sum + domain.marker.width, 0);
+    const requested = markers.reduce((sum, domain) => sum + displayMarkerWidth(domain, widerMarkers), 0);
     const bodyReserve = reserveBody ? Math.min(1, totalWidth * 0.15) : 0;
     const available = Math.max(0.1, totalWidth - bodyReserve);
     const scale = requested > available ? available / requested : 1;
@@ -1477,7 +1489,7 @@
     let used = 0;
 
     for (const domain of markers) {
-      const width = domain.marker.width * scale;
+      const width = displayMarkerWidth(domain, widerMarkers) * scale;
       const x = strand === '+' ? x1 + used : x2 - used - width;
       result.push({ domain, x, width, isMarker: true, contiguous: true });
       used += width;
@@ -1693,45 +1705,51 @@
         link.setAttributeNS(XLINK_NS, 'xlink:href', href);
       }
 
+      // The gene fill covers the inward half of the query strokes.
+      if (gene.query) {
+        link.appendChild(createSvgElement('polygon', { points, class: 'nbh-query-halo' }));
+        link.appendChild(createSvgElement('polygon', { points, class: 'nbh-query-outline' }));
+      }
+
       const clipped = createSvgElement('g', { 'clip-path': `url(#${clipId})` });
       const domains = oriented.domains.length
         ? oriented.domains
         : [{ name: '?', rawName: '?', color: state.config.unknownDomainColor, marker: null }];
+      const tmWithoutDomains = domains.every(domain => domain.marker)
+        && domains.some(domain => [domain.rawName, domain.name].some(name => clean(name).toLowerCase() === 'tm'));
       const orderedDomains = domains.filter(domain => domain.marker?.position !== 'start');
       const startLayout = layoutStartMarkers(
         domains,
         bounds.x1,
         bounds.x2,
         oriented.strand,
-        orderedDomains.length > 0
+        orderedDomains.length > 0,
+        state.widerMarkers
       );
       const segments = isFixed
         ? layoutFixedOrderedDomains(orderedDomains, startLayout.bodyX1, startLayout.bodyX2, state)
-        : layoutOrderedDomains(orderedDomains, startLayout.bodyX1, startLayout.bodyX2);
+        : layoutOrderedDomains(orderedDomains, startLayout.bodyX1, startLayout.bodyX2, state.widerMarkers);
 
       clipped.appendChild(createSvgElement('rect', {
         x: bounds.x1,
         y: arrowY1,
         width: Math.max(0.1, bounds.x2 - bounds.x1),
         height: DEFAULTS.arrowHeight,
-        fill: state.config.geneBackgroundColor,
+        fill: tmWithoutDomains ? state.config.unknownDomainColor : state.config.geneBackgroundColor,
         class: 'nbh-gene-background'
       }));
 
+      const selectionOutlines = [];
       function appendDomainRect(segment, extraClass = '') {
         const domain = segment.domain;
         const markerClass = domain.marker ? ` nbh-domain-marker nbh-domain-marker-${cssClassToken(domain.name || domain.rawName)}` : '';
-        const selectedClass = state.highlightedDomain
-          && clean(domain.rawName).toLocaleLowerCase() === clean(state.highlightedDomain).toLocaleLowerCase()
-          ? ' nbh-domain-selected'
-          : '';
         const rect = createSvgElement('rect', {
           x: segment.x,
           y: arrowY1,
-          width: Math.max(0.1, segment.width + (segment.contiguous && !domain.marker && !isFixed ? 0.35 : 0)),
+          width: Math.max(0.1, segment.width + (segment.contiguous && !segment.isMarker && !isFixed ? 0.35 : 0)),
           height: DEFAULTS.arrowHeight,
           fill: domain.color,
-          class: `nbh-domain${markerClass}${selectedClass}${extraClass}`,
+          class: `nbh-domain${markerClass}${extraClass}`,
           'data-domain': domain.name,
           'data-domain-id': domain.rawName,
           'data-marker': domain.marker ? domain.marker.position : null
@@ -1749,13 +1767,28 @@
           }
         });
         clipped.appendChild(rect);
+
+        if (state.highlightedDomain && clean(domain.rawName).toLocaleLowerCase() === state.highlightedDomain.toLocaleLowerCase()) {
+          // Inset by half the stroke so the outline stops at the segment edges.
+          const strokeWidth = Math.min(1.5, segment.width / 6);
+          const inset = strokeWidth / 2;
+          selectionOutlines.push(createSvgElement('rect', {
+            x: segment.x + inset,
+            y: arrowY1 + inset,
+            width: segment.width - strokeWidth,
+            height: DEFAULTS.arrowHeight - strokeWidth,
+            fill: 'none',
+            'stroke-width': strokeWidth,
+            class: 'nbh-domain-selected'
+          }));
+        }
       }
 
       segments.forEach((segment, domainIndex) => {
         appendDomainRect(segment);
         const previous = segments[domainIndex - 1];
         const touchesPrevious = previous && Math.abs(segment.x - (previous.x + previous.width)) < 0.75;
-        if (touchesPrevious && !segment.domain.marker && !previous.domain.marker) {
+        if (touchesPrevious && !segment.isMarker && !previous.isMarker) {
           clipped.appendChild(createSvgElement('line', {
             x1: segment.x, x2: segment.x,
             y1: arrowY1, y2: arrowY2,
@@ -1767,12 +1800,10 @@
       // SIG-like markers are always drawn at the protein/gene start (the tail
       // of the oriented arrow), independently of their domp position.
       startLayout.markers.forEach(segment => appendDomainRect(segment, ' nbh-domain-marker-start'));
+      selectionOutlines.forEach(outline => clipped.appendChild(outline));
       link.appendChild(clipped);
 
-      if (gene.query) {
-        link.appendChild(createSvgElement('polygon', { points, class: 'nbh-query-halo' }));
-        link.appendChild(createSvgElement('polygon', { points, class: 'nbh-query-outline' }));
-      } else {
+      if (!gene.query) {
         link.appendChild(createSvgElement('polygon', { points, class: 'nbh-gene-outline' }));
       }
 
@@ -1968,6 +1999,7 @@
       alignQuery: config.defaultAlignQuery,
       flipNegative: config.defaultFlipNegativeQueries,
       showLabels: config.defaultShowLabels,
+      widerMarkers: false,
       zoom: config.defaultZoom,
       sameDirectionOnly: config.defaultSameDirectionOnly,
       maxIntergenicDistance: config.defaultMaxIntergenicDistance,
@@ -2014,6 +2046,7 @@
     if (elements.alignQueryCheckbox) elements.alignQueryCheckbox.checked = state.alignQuery;
     if (elements.flipCheckbox) elements.flipCheckbox.checked = state.flipNegative;
     if (elements.labelsCheckbox) elements.labelsCheckbox.checked = state.showLabels;
+    if (elements.widerMarkersCheckbox) elements.widerMarkersCheckbox.checked = state.widerMarkers;
     if (elements.zoomInput) elements.zoomInput.value = String(state.zoom);
     if (elements.zoomValue) elements.zoomValue.textContent = `${Math.round(state.zoom * 100)}%`;
     if (elements.sameDirectionCheckbox) elements.sameDirectionCheckbox.checked = state.sameDirectionOnly;
@@ -2444,6 +2477,14 @@
       elements.labelsCheckbox.addEventListener('change', event => {
         state.showLabels = event.target.checked;
         virtualList.refresh();
+      });
+    }
+    if (elements.widerMarkersCheckbox) {
+      elements.widerMarkersCheckbox.addEventListener('change', event => {
+        state.widerMarkers = event.target.checked;
+        recomputeFixedLayouts();
+        updateLayout(true);
+        tooltip.hide();
       });
     }
     if (elements.zoomInput) {

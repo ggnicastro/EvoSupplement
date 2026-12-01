@@ -199,6 +199,8 @@ The alternative compact format has no header and uses four tab-separated fields 
 
 The architecture field is authoritative for visual order. `+` joins domains in one protein, `->` and `<-` describe gene direction, `||` flips the orientation of the next gene, `*` marks the query domain, and `?` preserves an unknown gene or annotation. The PID in the first field must correspond to the gene carrying the starred domain.
 
+Adjacent opposite arrows specify the directions of both genes. `A-><-B` points A right and B left, while `A<-->B` points A left and B right. Each pair separates two genes without requiring `||`.
+
 The detailed field uses entries such as `PID__start..end&domain,start..end&domain`. Its order may be the same as or the reverse of the architecture field. The parser evaluates both orientations, anchors the query PID, and matches gene domain signatures before reconstructing the neighborhood.
 
 Compact files are schematic. They contain protein-domain coordinates but not genomic coordinates or intergenic distances. The viewer therefore synthesizes stable display coordinates, keeps true domain spans in tooltips, and links known PIDs to NCBI Protein instead of Nucleotide. Use fixed-width mode for the intended presentation.
@@ -464,7 +466,7 @@ Only names that differ from their original identifiers are included in the renam
 
 ## Analyze neighborhoods (editor only)
 
-The editor analysis workspace 1.1.0 presents a community-first Jaccard workflow: choose the neighborhood scope, a minimum similarity (default 0.33), and Louvain or Leiden-style refinement. All threshold-qualified edges are retained. The main output lists connector domains for each community; select **Show neighborhoods** to filter the viewer to its members. Neighborhood IDs and supporting edges remain in saved sessions and exports. Detailed network, order and alternative-domain views are collapsed. See [analysis methods and algorithm limits](editor/ANALYSIS.md).
+The editor analysis workspace 1.3.0 presents a community-first Jaccard workflow: choose the neighborhood scope, a minimum similarity (default 0.33), and Louvain or Leiden-style refinement. An edge requires both the Jaccard threshold and at least two distinct shared non-marker domains; all qualifying edges are retained. The shared-domain minimum can be increased in Advanced settings. The main output lists connector domains for each community; select **Show neighborhoods** to filter the viewer to its members. Select individual connectors or all connectors in a community, then use **Add selected to color list** to extend Domain curation while preserving its existing colors and selections. Neighborhood IDs and supporting edges remain in saved sessions and exports. Detailed network, order and alternative-domain views are collapsed. See [analysis methods and algorithm limits](editor/ANALYSIS.md).
 
 Version 3.6.0 adds a collapsed **Analyze neighborhoods** workspace in the editor. Load your input, adjust the continuity and text filters, open the panel and run the analysis. Choose the filtered cohort or all loaded query-connected segments. Results link back to the corresponding neighborhood rows without rewriting Include/Exclude filters.
 

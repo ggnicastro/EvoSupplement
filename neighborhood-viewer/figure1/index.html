@@ -78,6 +78,11 @@
           <span>Domain labels</span>
         </label>
 
+        <label class="check-field" title="Use 6 px for TM, SIG, SP, Lipo and LP where space permits">
+          <input id="nbhWiderMarkers" type="checkbox">
+          <span>Wider TM / SIG / SP / Lipo</span>
+        </label>
+
         <label class="zoom-field" for="nbhZoom">
           <span>Zoom</span>
           <input id="nbhZoom" type="range" min="0.7" max="2.8" step="0.1" value="1">
@@ -163,7 +168,7 @@
   </footer>
 
   <script src="./config.js?v=3.7.0"></script>
-  <script src="../shared/neighborhood-viewer.js?v=3.7.0"></script>
+  <script src="../shared/neighborhood-viewer.js?v=3.7.0-compact-strands"></script>
   <script>
     window.NeighborhoodViewer.init({
       appTitle: 'appTitle',
@@ -183,6 +188,7 @@
       maxIntergenicDistanceInput: 'nbhMaxIntergenicDistance',
       continuityHelp: 'nbhContinuityHelp',
       labelsCheckbox: 'nbhShowLabels',
+      widerMarkersCheckbox: 'nbhWiderMarkers',
       zoomInput: 'nbhZoom',
       zoomValue: 'nbhZoomValue',
       viewport: 'nbhViewport',
