@@ -43,6 +43,12 @@ Markdown content, Figure uploads and settings, and collapsed workspace state are
 
 Builder 1.11.0 continues to read older schema-1 states and publication recipes. Missing collapse settings default to expanded, and existing item types retain their behavior. States containing the new Markdown or Figure item types require a Builder version that supports those types; the state schema remains 1.
 
+## Publish an interactive table
+
+Choose **Add table** in a section, enter a title, and upload a UTF-8 CSV or TSV file. Put the column names in the first row and use the same number of fields in each subsequent row. Double quotes can enclose delimiters or line breaks. Use two double quotes for a literal quote inside a quoted field.
+
+The portal opens a table page with case-insensitive search across all columns, sortable headers, and 50 rows per page. **Download original** preserves the uploaded bytes and file name. Table pages use local assets in both publication formats. Save a state or reopen the publication ZIP in Builder 1.16.0 or later to edit the item.
+
 ## Add an optional cover image
 
 Builder 1.9.0 lets you add a **Cover image** in Project information. Choose a PNG, JPEG, WebP, GIF, or SVG file, add an accessibility description, and optionally enter a caption or credit. The published portal displays the entire image below the paper information and above the sections, preserving its aspect ratio without cropping. **Remove image** returns the portal to its original layout.

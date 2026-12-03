@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{TITLE}}</title>
+  <link rel="stylesheet" href="../../../assets/table/reader.css">
+  <script defer src="../../../assets/table/parse.js"></script>
+  <script defer src="../../../assets/table/reader.js"></script>
+</head>
+<body>
+  <main>
+    <a href="../../../">← Supplement</a>
+    <header>
+      <h1>{{TITLE}}</h1>
+      <p>{{DESCRIPTION}}</p>
+      <a id="source" href="./data.{{FORMAT}}" download="{{FILENAME}}">Download original {{FORMAT_LABEL}}</a>
+    </header>
+    <label for="query">Search all columns</label>
+    <input id="query" type="search" disabled>
+    <p id="status" role="status">Loading table…</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Table results">
+      <table aria-label="{{TITLE}}"><thead><tr></tr></thead><tbody></tbody></table>
+    </div>
+    <nav aria-label="Table pages">
+      <button id="previous" disabled>Previous</button>
+      <button id="next" disabled>Next</button>
+    </nav>
+  </main>
+</body>
+</html>

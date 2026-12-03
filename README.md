@@ -97,6 +97,7 @@ Open `builder/` from the Studio page or directly through an HTTP server. The Bui
 - arbitrary sections and ordered items;
 - collapsible sections and items, with **Collapse all** / **Expand all** and saved workspace arrangement;
 - inline Markdown and uploaded Figure blocks interleaved with other items in their exact section order;
+- interactive CSV or TSV tables with search, sortable columns, and original-file downloads;
 - uploaded files and self-contained HTML pages;
 - ZIP-packaged HTML pages with an `index.html` entry point;
 - external links and coming-soon placeholders;

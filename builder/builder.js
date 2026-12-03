@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const BUILDER_VERSION = '1.15.1';
+  const BUILDER_VERSION = '1.16.0';
   const PROJECT_SCHEMA_VERSION = 1;
   // State archives contain authoring data and original uploads, never Builder code.
   // Keep this version independent of UI/releases; add migrations before changing it.
@@ -112,6 +112,7 @@
   const KIND_LABELS = {
     markdown: 'Text (Markdown)',
     figure: 'Figure',
+    table: 'Interactive table',
     file: 'File',
     html: 'HTML',
     protein: 'Structure + MSA',
@@ -383,6 +384,7 @@
   function getRequiredRoles(item) {
     switch (item.kind) {
       case 'figure': return ['figure'];
+      case 'table': return ['table'];
       case 'file': return ['file'];
       case 'html': return ['html'];
       case 'protein': return ['structure', 'annotations'];
@@ -665,7 +667,7 @@
     if (action === 'add-item') {
       const section = findSection(sectionId);
       if (!section) return;
-      const kind = ['markdown', 'figure'].includes(button.dataset.kind) ? button.dataset.kind : 'file';
+      const kind = ['markdown', 'figure', 'table'].includes(button.dataset.kind) ? button.dataset.kind : 'file';
       section.items.push(defaultItem(kind));
       section.collapsed = false;
       renderSections();
@@ -848,6 +850,7 @@
         <div class="add-item-row">
           <button class="button button-secondary" type="button" data-action="add-item" data-section-id="${section.id}">Add item</button>
           <button class="button button-secondary" type="button" data-action="add-item" data-kind="markdown" data-section-id="${section.id}">Add text</button>
+          <button class="button button-secondary" type="button" data-action="add-item" data-kind="table" data-section-id="${section.id}">Add table</button>
           <button class="button button-secondary" type="button" data-action="add-item" data-kind="figure" data-section-id="${section.id}">Add figure</button>
         </div>
         </div>
@@ -903,7 +906,7 @@
   }
 
   function kindOptions(selected) {
-    const kinds = ['markdown', 'figure', 'file', 'html', 'protein', 'neighborhood', 'phylogeny', 'network', 'taxonomy', 'architecture', 'multistructure', 'external', 'coming'];
+    const kinds = ['markdown', 'figure', 'table', 'file', 'html', 'protein', 'neighborhood', 'phylogeny', 'network', 'taxonomy', 'architecture', 'multistructure', 'external', 'coming'];
     return kinds.map(kind => `<option value="${kind}" ${selected === kind ? 'selected' : ''}>${escapeHtml(KIND_LABELS[kind])}</option>`).join('');
   }
 
@@ -934,6 +937,11 @@
           <small class="field-help">The complete image is displayed without cropping and included in saved states and publication ZIPs.</small>
           ${src ? `<figure class="figure-image-preview"><img src="${escapeAttribute(src)}" alt="${escapeAttribute(item.config.alt)}"><figcaption ${item.config.caption ? '' : 'hidden'}>${escapeHtml(item.config.caption)}</figcaption></figure>` : ''}`;
       }
+      case 'table':
+        return `
+          <h4>Interactive supplementary table</h4>
+          <div class="field"><span>Table file <b aria-hidden="true">*</b></span>${renderFilePicker(item, 'table', 'Choose CSV or TSV', '.csv,.tsv')}</div>
+          <small class="field-help">Choose a UTF-8 file with one header per column. Readers can search all columns, sort by a header, and download the original.</small>`;
       case 'file':
         return `
           <h4>Uploaded file</h4>
@@ -1100,6 +1108,7 @@
     switch (item.kind) {
       case 'markdown': return 'Inline text on the supplement page';
       case 'figure': return `assets/figures/${slugify(section.slug || section.title, 'section')}/${slug}/…`;
+      case 'table': return generatedHref(section, item).slice(2);
       case 'file': return `files/${slugify(section.slug || section.title, 'section')}/${slug}/…`;
       case 'html': return `html/${slug}/`;
       case 'protein': return `protein-viewer/${slug}/`;
@@ -1176,6 +1185,7 @@
   }
 
   function previewBadge(item) {
+    if (item.kind === 'table') return 'Table';
     if (item.kind === 'coming') return 'Soon';
     if (item.kind === 'file') return item.config.badge || 'File';
     if (item.kind === 'external') return 'External';
@@ -1262,6 +1272,10 @@
       for (const item of section.items) {
         const location = `${section.title || 'Section'} / ${item.title || 'Item'}`;
         try {
+          if (item.kind === 'table') {
+            const file = getUpload(item.id, 'table');
+            await EvoTable.read(file, EvoTable.format(file.name));
+          }
           if (item.kind === 'html') {
             const file = getUpload(item.id, 'html');
             if (file && item.config.mode === 'single') {
@@ -1706,6 +1720,24 @@
       root.file(path, file);
       assetRecords.push(assetRecord(item, 'figure', path, file));
       return { ...common, type: 'figure', src: `./${path}`, alt: item.config.alt, caption: item.config.caption, showTitle: item.config.showTitle };
+    }
+
+    if (item.kind === 'table') {
+      const file = getUpload(item.id, 'table');
+      const format = EvoTable.format(file.name);
+      const href = generatedHref(section, item);
+      const folder = href.slice(2);
+      const path = `${folder}data.${format}`;
+      for (const name of ['parse.js', 'reader.js', 'reader.css']) {
+        const asset = `assets/table/${name}`;
+        if (!root.file(asset)) root.file(asset, await fetchSourceText(`builder/table/${name}`));
+      }
+      const template = await fetchSourceText('builder/table/reader.html');
+      const labels = { TITLE: common.title, DESCRIPTION: common.description, FILENAME: file.name, FORMAT: format, FORMAT_LABEL: format.toUpperCase() };
+      root.file(`${folder}index.html`, template.replace(/{{(\w+)}}/g, (_, key) => escapeHtml(labels[key])));
+      root.file(path, file);
+      assetRecords.push(assetRecord(item, 'table', path, file));
+      return { ...common, href };
     }
 
     if (item.kind === 'file') {
@@ -2276,7 +2308,7 @@
   }
 
   function manifestType(item) {
-    if (item.kind === 'markdown' || item.kind === 'figure') return item.kind;
+    if (item.kind === 'markdown' || item.kind === 'figure' || item.kind === 'table') return item.kind;
     if (item.kind === 'file') return item.config.badge || 'doc';
     if (item.kind === 'external') return 'external';
     if (item.kind === 'coming') return 'doc';
@@ -2303,6 +2335,7 @@
         const file = getUpload(item.id, 'file');
         return file ? `./files/${slugify(section.slug || section.title, 'section')}/${slug}/${sanitizeFileName(file.name)}` : '';
       }
+      case 'table': return `./tables/${slugify(section.slug || section.title, 'section')}/${slug}/`;
       case 'html': return `./html/${slug}/`;
       case 'protein': return `./protein-viewer/${slug}/`;
       case 'neighborhood': return `./neighborhood-viewer/${slug}/`;
